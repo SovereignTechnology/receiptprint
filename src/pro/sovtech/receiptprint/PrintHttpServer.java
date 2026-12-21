@@ -96,7 +96,7 @@ public class PrintHttpServer {
             String method = parts.length > 0 ? parts[0] : "GET";
             String path = parts.length > 1 ? parts[1] : "/";
 
-            int contentLength = 0;
+            long contentLength = 0;
             String line;
             while ((line = readLine(in)) != null && !line.isEmpty()) {
                 int idx = line.indexOf(':');
@@ -104,17 +104,28 @@ public class PrintHttpServer {
                     String h = line.substring(0, idx).trim().toLowerCase();
                     String v = line.substring(idx + 1).trim();
                     if (h.equals("content-length")) {
-                        try { contentLength = Integer.parseInt(v); } catch (NumberFormatException ignored) {}
+                        try { contentLength = Long.parseLong(v); } catch (NumberFormatException ignored) {}
                     }
                 }
             }
 
+            if (contentLength > MAX_BODY_BYTES) {
+                byte[] resp = "{\"error\":\"payload too large\"}".getBytes(StandardCharsets.UTF_8);
+                String headers = "HTTP/1.1 413 Payload Too Large\r\n"
+                        + "Content-Type: application/json; charset=utf-8\r\n"
+                        + corsHeaders()
+                        + "Content-Length: " + resp.length + "\r\n"
+                        + "Connection: close\r\n\r\n";
+                out.write(headers.getBytes(StandardCharsets.UTF_8));
+                out.write(resp);
+                out.flush();
+                s.close();
+                return;
+            }
+
             byte[] body = new byte[0];
             if (contentLength > 0) {
-                if (contentLength > MAX_BODY_BYTES) {
-                    contentLength = MAX_BODY_BYTES;
-                }
-                body = readN(in, contentLength);
+                body = readN(in, (int) contentLength);
             }
 
             String responseBody;
